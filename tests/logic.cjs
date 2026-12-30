@@ -1,0 +1,39 @@
+// Dependency-free regression suite for dashboard script initialization and logic.
+// Browser smoke tests live in smoke.cjs; run with Playwright + Chromium.
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),scripts=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(x=>x[1]);
+function element(){const names=new Set();return {textContent:'',innerHTML:'',value:'',checked:false,disabled:false,style:{},dataset:{},className:'',classList:{add(...xs){xs.forEach(x=>names.add(x))},remove(...xs){xs.forEach(x=>names.delete(x))},toggle(n,on){if(on??!names.has(n))names.add(n);else names.delete(n)},contains:n=>names.has(n)},setAttribute(){},addEventListener(){},querySelector(){return element()},querySelectorAll(){return[]},appendChild(){},remove(){},click(){}}}
+const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(x=>[x[1],element()]));
+function memory(){const m=new Map();return{get length(){return m.size},getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i]}}
+const logs=[];const ctx=vm.createContext({console:{log:console.log,warn:(...a)=>logs.push(a.join(' ')),error:(...a)=>logs.push(a.join(' '))},document:{getElementById:i=>ids.get(i)||null,querySelector:()=>null,querySelectorAll:()=>[],createElement:element,body:element(),addEventListener(){},visibilityState:'visible'},window:{addEventListener(){},scrollTo(){}},navigator:{onLine:false},localStorage:memory(),sessionStorage:memory(),location:{href:'https://example.test/',origin:'https://example.test'},setTimeout,clearTimeout,setInterval:()=>0,clearInterval,URL,Blob,TextEncoder,AbortController,crypto:require('node:crypto').webcrypto,fetch:async()=>{throw Error('Offline fixture')},alert(){},confirm:()=>false});
+function run(x){return vm.runInContext(x,ctx)}
+(async()=>{
+ for(const s of scripts)run(s);
+ await new Promise(r=>setTimeout(r,0));
+ assert.ok(!logs.some(x=>x.includes('before initialization')),logs.join('; '));
+ assert.match(ids.get('acceptanceSummary').textContent,/NO GO FOR REAL MONEY WAGERS/);
+ assert.equal(run('WAGER_RECOMMENDATIONS_APPROVED'),false);
+ assert.equal(run('fmtOdds(null)'),'—');
+ assert.equal(run('propShadowProjection({side:"OVER",line:20},{baseline:null,recent:20,usage:20})'),null);
+ assert.equal(run('propFilter="passing";propFilterMatch({market:"completions"})'),true);
+ assert.equal(run('propThresholds("rush_attempts").take'),3);
+ const now=new Date(),future=new Date(+now+86400000).toISOString(),past=new Date(+now-86400000).toISOString();
+ ctx.testProp={gameId:'1',playerId:'2',player:'Player',market:'completions',line:20,price:-110,book:'DraftKings',side:'OVER',updatedAt:now.toISOString()};
+ ctx.testGames=[{id:'1',kickoff:future}];
+ assert.ok(run('normalizeNFLProp(testProp,testGames)'));
+ assert.equal(run('normalizeNFLProp({...testProp,price:null},testGames)'),null);
+ assert.equal(run('normalizeNFLProp({...testProp,updatedAt:null},testGames)'),null);
+ assert.equal(run('normalizeNFLProp({...testProp,side:""},testGames)'),null);
+ assert.equal(run('normalizeNFLProp({...testProp,book:"Other"},testGames)'),null);
+ assert.equal(run('normalizeNFLProp(testProp,[{id:"1",kickoff:"bad"}])'),null);
+ ctx.past=past;assert.equal(run('normalizeNFLProp(testProp,[{id:"1",kickoff:past}])'),null);
+ // Missing opposite-side price is not inferred from favorite price; protected model weights unchanged.
+ assert.equal(run('marketOptions({books:[{name:"DraftKings",spread:-3,homePrice:-110,linePrice:-110}]},"spread","away")[0].price'),null);
+ ctx.fixture={sport:'nfl',source:'Fixture',season:2026,week:17,updatedAt:now.toISOString(),games:[{id:'1',away:'AWY',home:'HOM',kickoff:future,market:{spread:-4,total:45.5},books:[],snapshots:[]}]};
+ run('localStorage.setItem(DAILY_PIN_KEY,JSON.stringify({nfl:{day:dailyKey(),payload:fixture}}));sportState.nfl=fixture;let testPulls=0;fetchESPN=async sport=>{testPulls++;return {...fixture,sport,updatedAt:new Date().toISOString(),games:fixture.games.map(g=>({...g,market:{...g.market,spread:-6}}))}};saveWithHistory=async p=>{p.__snapshotId="fixture";p.__pulledAt=p.updatedAt};latestSnapshot=async()=>null;');
+ await run('refreshOnce("nfl")');assert.equal(run('testPulls'),1);assert.equal(run('sportState.nfl.games[0].market.spread'),-6);assert.equal(run('pinnedToday("nfl").payload.games[0].market.spread'),-4);assert.equal(ids.get('refreshBtn').disabled,false);
+ run('fetchESPN=async()=>{throw Error("test outage")}');await run('refreshOnce("nfl")');assert.equal(run('sportState.nfl.games[0].market.spread'),-6);assert.match(ids.get('pullMessage').textContent,/Refresh failed/);
+ run('sportState.nfl={...fixture,updatedAt:past};v910Slate=null;v920Capture()');assert.match(ids.get('v920LearningSummary').textContent,/Fresh timestamped NFL slate required/);
+ assert.equal(run('v920Read().length'),0);
+ console.log('PASS: scripts initialize, acceptance report, research hold, prop validation/filtering, missing prices, live refresh vs pin, outage fallback, stale capture exclusion');
+})().catch(e=>{console.error(e);process.exitCode=1});

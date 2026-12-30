@@ -1,6 +1,20 @@
-const CACHE='dildo-v0.9.3-0890-SEASON-INTELLIGENCE';
-const CORE=['./index.html?v=0.9.3','./manifest.json?v=0.9.3','./icon.png?v=0.9.3','./script0.js?v=0.9.3'];
+const CACHE='dildo-v0.9.4-reliability';
+const CORE=['./index.html?v=0.9.4','./manifest.json?v=0.9.4','./icon.png?v=0.9.4'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('dildo-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;const u=new URL(e.request.url);if(u.origin!==location.origin)return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request,{cache:'no-store'}).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put('./index.html?v=0.9.3',copy)).catch(()=>{})}return r}).catch(()=>caches.match('./index.html?v=0.9.3')));return}e.respondWith(fetch(e.request,{cache:'no-store'}).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{})}return r}).catch(()=>caches.match(e.request)))});
-self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')self.skipWaiting();if(e.data?.type==='CLEAR_CACHES')e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('dildo-')).map(k=>caches.delete(k)))))});
+self.addEventListener('fetch',e=>{
+ if(e.request.method!=='GET')return;
+ const u=new URL(e.request.url),scope=new URL(self.registration.scope);
+ if(u.origin!==scope.origin||!u.pathname.startsWith(scope.pathname))return;
+ const navigate=e.request.mode==='navigate';
+ const name=u.pathname.slice(scope.pathname.length);
+ if(!navigate&&!['index.html','manifest.json','icon.png'].includes(name))return;
+ const key=navigate||name==='index.html'?CORE[0]:name==='manifest.json'?CORE[1]:CORE[2];
+ e.respondWith((async()=>{
+  const cache=await caches.open(CACHE);
+  try{const r=await fetch(e.request,{cache:'no-store'});if(r.ok){await cache.put(key,r.clone());return r}
+   if(r.status>=500)return (await cache.match(key))||r;return r;
+  }catch{return (await cache.match(key))||new Response('Dashboard unavailable offline. Reconnect and refresh.',{status:503,headers:{'Content-Type':'text/plain'}})}
+ })());
+});
+self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')self.skipWaiting();if(e.data?.type==='CLEAR_CACHES')e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('dildo-')&&k!==CACHE).map(k=>caches.delete(k)))))});

@@ -1,6 +1,16 @@
-D.I.L.D.O. v0.9.3 — NFL Adaptive Learning Evidence (RESEARCH ONLY)
+# D.I.L.D.O. v0.9.4 — Market reliability release
 
-Upload all seven files to GitHub Pages. In More > NFL Current-Season Intelligence load the upcoming slate and refresh season data. In More > NFL Weekly Learning Audit select Capture Pregame Research before kickoff, then Grade Completed Games after ESPN posts final scores. Export Learning Journal regularly to preserve the append-only browser records.
+A static GitHub Pages research dashboard for NFL, CFB, NBA and PGA. The frozen football model weights and thresholds are unchanged. No wager is approved; model scores are heuristics, not calibrated probabilities.
 
-Only one qualifying opponent-adjusted, threshold-clearing DraftKings research candidate per game is recorded. A PASS is never forced into a selection. Settlements use the saved line/price and ESPN final score; grading fails closed on team-ID mismatches or missing scores. The dashboard reports descriptive performance by edge band, NOT calibrated cover probabilities. Model coefficients and protected prediction functions remain unchanged. No wagers or real-money approval. Browser storage is not cleared.
-\n\nv9.3 adds a separate NFL Decision Research panel on the main Bets tab. Refresh NFL Research loads a new ESPN slate and complete current-season opponent-adjusted context before replacing the research snapshot; failed loads preserve the old snapshot. Comparison includes frozen classification, current-season projection, threshold and data freshness. It does NOT change the frozen production picks, ticket, scoring, or wager approval. Export JSON for audit.\n
+## Daily use
+- Tap Refresh to pull new market data; it no longer restores a stale daily pin. The first live football refresh of the day starts AI context in the background. Later refreshes update markets without repeating AI automatically. The original daily pin remains available in the research ticket's market watch.
+- Open Props to retrieve current DraftKings-only props. Missing, stale, unmatched or invalid prices are excluded. The feed depends on the existing Cloudflare Worker and its configured providers; no new paid provider is required.
+- Under More, Capture Pregame Research only accepts fresh regular-season observations with complete opponent-adjusted context. Grade Completed Games verifies the archived matchup and observed pregame line. Export learning journal and full storage backups periodically.
+- The postseason schedule can be displayed, but model context and new evidence capture are deliberately withheld outside the regular season until validated.
+
+## Maintenance
+GitHub Pages serves the repository root. The PWA cache and manifest are versioned together. Existing local data and IndexedDB keys are preserved. The existing Cloudflare Worker is not redeployed by a frontend release.
+
+## Tests
+Run `node tests/logic.cjs` (dependency-free Node regression suite).
+To run the phone-width browser smoke test, install Playwright and its Chromium browser using `npm install --no-save playwright` and `npx playwright install chromium`, then `node tests/smoke.cjs`. It serves the repo locally and intercepts external API calls with synthetic fixtures. Live-provider health and physical iPhone behavior require separate verification.

@@ -1,0 +1,11 @@
+D.I.L.D.O. v0.9.4 release checks
+Build: 0940-RELIABILITY-20261229
+
+PASS - Node script syntax: all inline scripts, service worker, test scripts.
+PASS - Dependency-free execution regression: startup acceptance checks, research hold,
+       missing and invalid prop prices/timestamps, passing filter, missing side price,
+       fresh market refresh despite daily pin, last-known-good fallback, stale learning capture.
+PASS - Worker source syntax (unchanged server deployment).
+NOT RUN - local Playwright Chromium smoke suite (browser executable unavailable in executor).
+NOT VERIFIED - physical iPhone / existing PWA cache upgrade and external provider continuity.
+NO GO FOR REAL-MONEY WAGERS - existing model validation hold remains in force.
