@@ -123,6 +123,16 @@ function run(x){return vm.runInContext(x,ctx)}
  assert.ok(run('v980Wilson(10,20)[0]')<.5&&run('v980Wilson(10,20)[1]')>.5);
  run('v980Render()');assert.match(ids.get('v980Results').innerHTML,/Frozen NFL card/);assert.match(ids.get('v980Results').innerHTML,/Current-season challenger/);
  assert.equal(run('v920Read().length'),0,'legacy journal preserved');
+ // Prior-week recovery: one transient mismatch is retried; parallel reads are bounded.
+ ctx.historyCalls={};ctx.historyActive=0;ctx.historyMax=0;
+ run(`fetchJSON=async url=>{const week=Number(new URL(url).searchParams.get('week'));historyCalls[week]=(historyCalls[week]||0)+1;historyActive++;historyMax=Math.max(historyMax,historyActive);await new Promise(r=>setTimeout(r,5));historyActive--;return {season:{year:2026,type:2},week:{number:week===2&&historyCalls[week]===1?99:week},events:[{...finalEvent,id:String(week),date:new Date(Date.now()-86400000*week).toISOString()}]};}`);
+ const history=await run('fetchPriorTeamContext(2026,7,"nfl")');
+ assert.equal(history.coverage.completedGames,6);assert.equal(history.coverage.failedWeeks.length,0);assert.equal(ctx.historyCalls[2],2);assert.ok(ctx.historyMax<=4);
+ await run('fetchPriorTeamContext(2026,7,"nfl")');assert.equal(ctx.historyCalls[2],2,'complete history reused in session');
+ // Sustained failure remains incomplete; never fabricate historical games.
+ run(`fetchJSON=async url=>{const week=Number(new URL(url).searchParams.get('week'));if(week===2)throw Error('upstream unavailable');return {season:{year:2026,type:2},week:{number:week},events:[{...finalEvent,id:String(week),date:past}]};}`);
+ const partial=await run('fetchPriorTeamContext(2026,4,"nfl")');assert.equal(partial.coverage.completedGames,2);assert.equal(partial.coverage.failedWeeks[0],2);
+ console.log('PASS: bounded history concurrency, transient retry, session reuse and persistent failure guard');
  // End-to-end mocked grading cycle with verified scoreboard metadata and immutable finals.
  ctx.scoreboard={season:{year:2026,type:2},week:{number:5},events:[ctx.finalEvent]};
  run('v980Write([archived]);fetchJSON=async()=>scoreboard');

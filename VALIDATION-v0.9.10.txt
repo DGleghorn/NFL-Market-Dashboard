@@ -1,0 +1,4 @@
+V0.9.10 — history recovery patch (2026-12-29)
+Live V0.9.9 verification: frontend and Worker versions verified; 16 paired DraftKings game markets, complete 240-game history on first check, 94 receiving pairs, 0 passing/rushing, fallback off. Following a PWA upgrade history was intermittently incomplete; V0.9.10 bounds concurrent historical requests and retries each failed/mismatched week once. No changes to model weights, thresholds, or Worker version.
+Local tests: node tests/run.cjs, including mocked transient and persistent history failure, bounded concurrency and session reuse.
+Physical iPhone and independent predictive validation remain outside these regression checks.
