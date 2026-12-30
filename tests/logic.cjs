@@ -42,6 +42,23 @@ function run(x){return vm.runInContext(x,ctx)}
  assert.equal(run('normalizeNFLProp({...testProp,book:"Other"},testGames)'),null);
  assert.equal(run('normalizeNFLProp(testProp,[{id:"1",kickoff:"bad"}])'),null);
  ctx.past=past;assert.equal(run('normalizeNFLProp(testProp,[{id:"1",kickoff:past}])'),null);
+ // Real quote timing, provider boundaries, phase identity and fail-closed cache.
+ ctx.pairFixture={sport:'nfl',season:2026,week:1,seasonType:3,games:ctx.testGames,nflProps:[{...ctx.testProp,provider:'a',price:-250},{...ctx.testProp,provider:'a',side:'UNDER',price:200}],propFeedStatus:'RECEIVED',propFeedFetchedAt:now.toISOString()};
+ assert.equal(run('buildNFLPropPipeline(pairFixture).coverage.passing'),1);
+ assert.equal(run('selectTopPropSignals(buildNFLPropPipeline(pairFixture).rows).total'),1);
+ assert.equal(run('buildNFLPropPipeline({...pairFixture,nflProps:[pairFixture.nflProps[0],{...pairFixture.nflProps[1],provider:"b"}]}).coverage.passing'),0);
+ assert.equal(run('buildNFLPropPipeline({...pairFixture,nflProps:[pairFixture.nflProps[0],{...pairFixture.nflProps[1],updatedAt:new Date(Date.now()-240000).toISOString()}]}).coverage.passing'),0);
+ assert.equal(run('buildNFLPropPipeline({...pairFixture,nflProps:[...pairFixture.nflProps,{...pairFixture.nflProps[0],price:-110}]}).coverage.passing'),0);
+ assert.equal(run('buildNFLPropPipeline({...pairFixture,nflProps:[{...pairFixture.nflProps[0],price:-110,updatedAt:new Date(Date.now()-1000).toISOString()},...pairFixture.nflProps]}).rows[0].over.price'),-250);
+ assert.equal(run('buildNFLPropPipeline({...pairFixture,nflProps:[{...pairFixture.nflProps[0],updatedAt:new Date(Date.now()-901000).toISOString()},pairFixture.nflProps[1]]}).coverage.passing'),0);
+ assert.notEqual(run('propCacheKey(pairFixture)'),run('propCacheKey({...pairFixture,seasonType:2})'));
+ assert.equal(run('new URL(propFeedURL("https://test.invalid/nfl-props",pairFixture)).searchParams.get("seasonType")'),'3');
+ assert.equal(run('propFeedCurrent(pairFixture)'),true);
+ assert.equal(run('propFeedCurrent({...pairFixture,propFeedStatus:"CACHED"})'),false);
+ assert.equal(run('propFeedCurrent({...pairFixture,propFeedFetchedAt:new Date(Date.now()-901000).toISOString()})'),false);
+ run('propSport="nfl";renderNFLPropPipeline(pairFixture)');assert.match(ids.get('propShadowStatus').textContent,/Pass 1 · Rush 0 · Rec 0/);
+ run('propFilter="rushing";renderNFLPropPipeline(pairFixture)');assert.match(ids.get('propShadowCards').innerHTML,/coverage gap/);
+ run('propFilter="all";renderNFLPropPipeline({...pairFixture,propFeedStatus:"CACHED"})');assert.match(ids.get('propShadowStatus').textContent,/saved or expired quotes hidden/);assert.ok(!ids.get('propShadowCards').innerHTML.includes('Player'));
  // Missing opposite-side price is not inferred from favorite price; protected model weights unchanged.
  assert.equal(run('marketOptions({books:[{name:"DraftKings",spread:-3,homePrice:-110,linePrice:-110}]},"spread","away")[0].price'),null);
  ctx.fixture={sport:'nfl',source:'Fixture',season:2026,week:17,updatedAt:now.toISOString(),games:[{id:'1',away:'AWY',home:'HOM',kickoff:future,market:{spread:-4,total:45.5},books:[],snapshots:[]}]};
