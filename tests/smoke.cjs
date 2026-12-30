@@ -15,7 +15,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
  let spread=-4,aiCalls=0,marketCalls=0,propsCalls=0,failMarket=false;
  const now=()=>new Date().toISOString(),ko=()=>new Date(Date.now()+86400000).toISOString(),odds=()=>({provider:{id:'100',name:'DraftKings'},details:'HOM '+spread,spread,overUnder:45.5,homeTeamOdds:{favorite:true,spreadOdds:-110},awayTeamOdds:{spreadOdds:-105},overOdds:-110,underOdds:-110});
  function event(id,final=false){return{id,date:final?new Date(Date.now()-7*86400000).toISOString():ko(),status:{type:{completed:final,name:final?'STATUS_FINAL':'STATUS_SCHEDULED'}},competitions:[{status:{type:{completed:final,name:final?'STATUS_FINAL':'STATUS_SCHEDULED'}},competitors:[{homeAway:'home',team:{abbreviation:'HOM',displayName:'Home'},score:final?'28':'0'},{homeAway:'away',team:{abbreviation:'AWY',displayName:'Away'},score:final?'20':'0'}],odds:[odds()]}]}}
- await page.route('https://site.api.espn.com/**',async route=>{const url=new URL(route.request().url());const cfb=url.pathname.includes('college-football'),week=Number(url.searchParams.get('week')||5);if(!url.searchParams.has('week'))marketCalls++;if(failMarket)return route.fulfill({status:503,json:{error:'test outage'}});if(cfb)await delay(100);const eid=cfb?'200':'100';await route.fulfill({json:{season:{year:2026,type:2},week:{number:5},events:[event(week<5?eid+'-'+week:eid,week<5)]}})});
+ await page.route('https://site.api.espn.com/**',async route=>{const url=new URL(route.request().url());const cfb=url.pathname.includes('college-football'),week=Number(url.searchParams.get('week')||5);if(!url.searchParams.has('week'))marketCalls++;if(failMarket)return route.fulfill({status:503,json:{error:'test outage'}});if(cfb)await delay(100);const eid=cfb?'200':'100';await route.fulfill({json:{season:{year:2026,type:2},week:{number:week},events:[event(week<5?eid+'-'+week:eid,week<5)]}})});
  await page.route('https://sports.core.api.espn.com/**',route=>route.fulfill({json:{items:[odds()]}}));
  await page.route('https://nfl-market-dashboard.daltongleghorn03.workers.dev/**',async route=>{
  const url=new URL(route.request().url());if(route.request().method()==='POST'){aiCalls++;await delay(1600);const body=route.request().postDataJSON();return route.fulfill({json:{analysis:{bets:body.snapshot.games.map(g=>({gameId:g.id,decision:'PASS',selection:'PASS',confidence:0,reasons:['Mock context'],risks:[]}))},meta:{parsedCount:body.snapshot.games.length}}})}
@@ -25,7 +25,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.waitForFunction(()=>document.getElementById('slateStatus').textContent.includes('2026'));
  await page.waitForFunction(()=>!document.getElementById('refreshBtn').disabled);
- assert.equal(await page.locator('#buildLabel').textContent(),'V0.9.8');
+ assert.equal(await page.locator('#buildLabel').textContent(),'V0.9.9');
  assert.ok(await page.evaluate(()=>WAGER_RECOMMENDATIONS_APPROVED===false));
  assert.ok(aiCalls>=1,'AI context launched separately');
  assert.ok(await page.evaluate(()=>aiJobs.has('nfl')),'refresh unlocked while AI pending');

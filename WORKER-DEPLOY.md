@@ -1,6 +1,6 @@
 # Connect the existing Cloudflare Worker
 
-The GitHub Pages frontend and Cloudflare Worker are separate deployments. The Worker is `nfl-market-dashboard`, configured in repository root `wrangler.jsonc` with `main: ai-analyst-worker.js`. The Worker source currently identifies itself as `dcc-ai-worker-v0.9.7-prop-data-integrity`; v0.9.8 is a frontend scorecard release.
+The GitHub Pages frontend and Cloudflare Worker are separate deployments. The Worker is `nfl-market-dashboard`, configured in repository root `wrangler.jsonc` with `main: ai-analyst-worker.js`. The v0.9.9 Worker source identifies itself as `dcc-ai-worker-v0.9.9-production-reliability`. The preceding Workers Builds deployment from the main branch was verified; no repeat connection is necessary when that integration remains healthy.
 
 ## One-time setup (no desktop tooling required)
 
@@ -22,7 +22,7 @@ Optional: to avoid unnecessary builds for frontend-only changes, configure build
 
 Open [binding-check](https://nfl-market-dashboard.daltongleghorn03.workers.dev/binding-check). The returned JSON should report:
 
-- `version: dcc-ai-worker-v0.9.7-prop-data-integrity`
+- `version: dcc-ai-worker-v0.9.9-production-reliability`
 - `bindings.AI: true`
 - `bindings.PROP_API_KEY: true` if the primary provider is configured
 - `bindings.SGO_API_KEY: true` if the fallback provider is configured
@@ -33,6 +33,6 @@ Then refresh the [dashboard](https://dgleghorn.github.io/NFL-Market-Dashboard/) 
 
 ## Optional partial coverage fallback
 
-Leave `SGO_PARTIAL_FALLBACK` unset unless you confirm the existing SportsGameOdds account has sufficient free API quota. Only then, under the existing Worker's **Settings → Variables and Secrets**, add a plaintext runtime variable named `SGO_PARTIAL_FALLBACK` with value `1` and deploy. This attempts to fill only missing paired-market categories and caches fallback requests for five minutes per slate where supported; caching is best effort rather than a global quota guarantee. No paid provider is added. Existing full-outage fallback continues without this flag.
+Leave `SGO_PARTIAL_FALLBACK` unset unless you confirm the existing SportsGameOdds account has sufficient free API quota. Only then, under the existing Worker's **Settings → Variables and Secrets**, add a plaintext runtime variable named `SGO_PARTIAL_FALLBACK` with value `1` and deploy. This attempts to fill only missing paired-market categories and caches fallback requests for five minutes per slate where supported; caching is best effort rather than a global quota guarantee. No paid provider is added. Existing full-outage fallback continues without this flag. The Worker also validates slate identity and future-kickoff availability before requesting props, bounds upstream requests, and caches whole responses for two minutes (45 seconds for failures). Reused prices retain their original freshness requirements. Never assume cached results are a universal quota guarantee.
 
 Official documentation: [Connect an existing Worker to Git](https://developers.cloudflare.com/workers/ci-cd/builds/), [Build configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), [Runtime variables](https://developers.cloudflare.com/workers/configuration/environment-variables/).

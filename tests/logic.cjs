@@ -68,11 +68,28 @@ function run(x){return vm.runInContext(x,ctx)}
  run('fetchESPN=async()=>{throw Error("test outage")}');await run('refreshOnce("nfl")');assert.equal(run('sportState.nfl.games[0].market.spread'),-6);assert.match(ids.get('pullMessage').textContent,/Refresh failed/);
  run('sportState.nfl={...fixture,updatedAt:past};v910Slate=null;v920Capture()');assert.match(ids.get('v920LearningSummary').textContent,/Fresh timestamped NFL slate required/);
  assert.equal(run('v920Read().length'),0);
+ assert.equal(run('parseSpread({spread:-3},"AWY","HOM")'),null,'ambiguous signed spread not assumed home line');
+ assert.equal(run('parseSpread({details:"AWY -3",spread:-3},"AWY","HOM")'),3);
+ assert.equal(run('parseSpread({spread:-3,homeTeamOdds:{favorite:true}},"AWY","HOM")'),-3);
+ assert.equal(run('validGamePrice(" ")'),null);
+ assert.equal(run('bestOption({books:[{name:"DraftKings",spread:-3,homePrice:-110,awayPrice:null}]},"spread","home")'),null);
+ assert.equal(run('bestOption({books:[{name:"DraftKings",spread:-3,homePrice:-110,awayPrice:-105}]},"spread","home").price'),-110);
+ assert.equal(run('footballBoardIdentity({season:{year:2026,type:2},week:{number:5},events:[]},2026,4)'),false);
+ assert.equal(run('footballBoardIdentity({season:{year:2026,type:3},week:{number:5},events:[]},2026,5)'),false);
+ assert.equal(run('liveFootballSnapshot(fixture)'),false,'persisted timestamps never constitute a current live snapshot');
+ assert.equal(run('liveFootballSnapshot(sportState.nfl)'),false,'failed refresh invalidates live eligibility');
  // V0.9.8: immutable prospective comparison, strict quote and final-score identity.
  const cov={successfulWeeks:[1,2,3,4],failedWeeks:[],completedGames:64,invalidScores:0,duplicateGames:0};
  const team=(rating,margin,pf,pa)=>({games:4,rating,opponentAdjusted:true,marginAvg:margin,pointsForAvg:pf,pointsAgainstAvg:pa});
  const game=(id,weak=false)=>({id,home:'HOM',away:'AWY',status:'STATUS_SCHEDULED',kickoff:future,books:[{name:'DraftKings',spread:weak?-.5:-2.5,total:45,homePrice:-110,awayPrice:-110,overPrice:-110,underPrice:-110}],teamContext:{home:weak?team(1,3,23,22):team(15,20,35,15),away:weak?team(-1,1,22,23):team(-10,-5,20,30)},contextMeta:{historyCoverage:cov}});
  ctx.scoreFixture={sport:'nfl',season:2026,seasonType:2,week:5,updatedAt:new Date().toISOString(),games:[game('strong'),game('weak',true)]};
+ assert.equal(run('liveFootballSnapshot(scoreFixture)'),false);
+ run('verifiedFootballSnapshots.add(scoreFixture)');assert.equal(run('liveFootballSnapshot(scoreFixture)'),true);
+ assert.ok(run('deterministicCandidate(scoreFixture.games[0],"nfl")'));
+ assert.equal(run('deterministicCandidate({...scoreFixture.games[0],contextMeta:{historyCoverage:{...scoreFixture.games[0].contextMeta.historyCoverage,invalidScores:1}}},"nfl")'),null);
+ assert.equal(run('deterministicCandidate({...scoreFixture.games[0],books:scoreFixture.games[0].books.map(b=>({...b,homePrice:null,awayPrice:null,overPrice:null,underPrice:null}))},"nfl")'),null);
+ run('sportState.nfl=scoreFixture;renderDailyReadiness()');assert.match(ids.get('v990DailyStatus').innerHTML,/LIVE/);
+ run('verifiedFootballSnapshots.delete(scoreFixture);renderSignals(scoreFixture);renderGames(scoreFixture);renderDailyReadiness()');assert.match(ids.get('bestBets').innerHTML,/LIVE MARKETS NOT VERIFIED/);assert.match(ids.get('games').innerHTML,/SAVED ONLY/);assert.match(ids.get('v990DailyStatus').innerHTML,/SAVED \/ UNVERIFIED/);
  assert.equal(run('v980Capture(scoreFixture,"ENDPOINT").added'),0);
  assert.equal(run('v980Capture({...scoreFixture,seasonType:3},"ESPN").added'),0);
  assert.equal(run('v980Capture({...scoreFixture,updatedAt:past},"ESPN").added'),0);

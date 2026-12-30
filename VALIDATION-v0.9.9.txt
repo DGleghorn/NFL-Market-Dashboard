@@ -1,0 +1,6 @@
+V0.9.9 — local release validation (2026-12-29)
+
+PASS — node tests/run.cjs: logic (scorecard, immutable pregame evidence, stale/market identity guards, real paired prices, verified grading, pushes and Wilson intervals); Worker (slate identity, category coverage, opt-in fallback, source isolation, cache, concurrent deduplication, missing/upcoming slate, malformed and stale/future prices, outages); service worker (versioned shell, navigation scope, non-HTML cache rejection, offline recovery).
+PASS — Worker module syntax, service worker syntax, browser-test source syntax.
+Browser smoke test source updated; local Chromium unavailable in this environment. Physical iPhone testing, real provider availability and deployment checks are separate from mocked regression tests.
+No model weights or thresholds changed. Model scores remain research heuristics; forward, prospectively graded evidence is still required before claiming predictive reliability. Partial-category fallback remains opt-in and should only be enabled after free-quota confirmation.

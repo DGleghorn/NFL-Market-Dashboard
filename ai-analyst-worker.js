@@ -1,5 +1,5 @@
 // AI Market Terminal V0.8.2 — PGA Event Intelligence
-const VERSION='dcc-ai-worker-v0.9.7-prop-data-integrity';
+const VERSION='dcc-ai-worker-v0.9.9-production-reliability';
 const MODEL='@cf/google/gemma-4-26b-a4b-it',PROMPT_VERSION='dcc-chief-analyst-cf-v6.2';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-DCC-Secret','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'86400','Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:cors});
@@ -94,36 +94,40 @@ const PROP_MAP={player_pass_yds:'passing_yards',player_pass_completions:'complet
 const teamKey=x=>clean(x,100).toLowerCase().replace(/[^a-z0-9]/g,'');
 const stablePlayerId=(name,team='')=>{let h=2166136261;for(const c of `${name}|${team}`.toLowerCase()){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return `name-${(h>>>0).toString(16)}`};
 function propSeasonType(url){const n=Number(url.searchParams.get('seasonType')||2);return [1,2,3].includes(n)?n:2}
-async function espnGameMap(season,week,sport='nfl',seasonType=2){
+const requestSignal=deadline=>AbortSignal.timeout(Math.max(1,Math.min(5000,deadline-Date.now())));
+async function espnGameMap(season,week,sport='nfl',seasonType=2,deadline=Date.now()+10000){
  const league=sport==='cfb'?'college-football':'nfl';
  const u=`https://site.api.espn.com/apis/site/v2/sports/football/${league}/scoreboard?dates=${encodeURIComponent(season)}&seasontype=${seasonType}&week=${encodeURIComponent(week)}&limit=100`;
- const r=await fetch(u,{headers:{Accept:'application/json'}});if(!r.ok)throw new Error(`ESPN matchup map HTTP ${r.status}`);const d=await r.json(),out=[];
- for(const e of d.events||[]){const cs=e.competitions?.[0]?.competitors||[],h=cs.find(x=>x.homeAway==='home')?.team||{},a=cs.find(x=>x.homeAway==='away')?.team||{};out.push({id:String(e.id),home:[h.displayName,h.shortDisplayName,h.name,h.abbreviation].filter(Boolean).map(teamKey),away:[a.displayName,a.shortDisplayName,a.name,a.abbreviation].filter(Boolean).map(teamKey)})}return out;
+ const r=await fetch(u,{headers:{Accept:'application/json'},signal:requestSignal(deadline)});if(!r.ok)throw new Error('ESPN matchup map HTTP '+r.status);const d=await r.json(),out=[];
+ if(Number(d.season?.year)!==Number(season)||Number(d.season?.type)!==seasonType||Number(d.week?.number)!==Number(week)||!Array.isArray(d.events))throw Error('ESPN matchup map identity mismatch');
+ const seen=new Set();
+ for(const e of d.events||[]){const id=String(e.id||''),ko=Date.parse(e.date),status=e.competitions?.[0]?.status?.type||e.status?.type;if(!id||seen.has(id))throw Error('ESPN matchup map duplicate or missing game ID');seen.add(id);if(!Number.isFinite(ko)||ko<=Date.now()||ko>Date.now()+14*86400000||!/^STATUS_SCHEDULED$|^scheduled$/i.test(String(status?.name||'')))continue;const cs=e.competitions?.[0]?.competitors||[],h=cs.find(x=>x.homeAway==='home')?.team||{},a=cs.find(x=>x.homeAway==='away')?.team||{};out.push({id,kickoff:e.date,home:[h.displayName,h.shortDisplayName,h.name,h.abbreviation].filter(Boolean).map(teamKey),away:[a.displayName,a.shortDisplayName,a.name,a.abbreviation].filter(Boolean).map(teamKey)})}return out;
 }
 function teamAliases(x){const s=teamKey(x);if(!s)return[];const aliases=new Set([s]);const map={washingtoncommanders:['washington','was'],greenbaypackers:['greenbay','gb'],tampabaybuccaneers:['tampabay','tb'],newenglandpatriots:['newengland','ne'],newyorkgiants:['newyorkgiants','nyg'],newyorkjets:['newyorkjets','nyj'],losangelesrams:['losangelesrams','la','lar'],losangeleschargers:['losangeleschargers','lac'],lasvegasraiders:['lasvegas','lv'],sanfrancisco49ers:['sanfrancisco','sf'],kansascitychiefs:['kansascity','kc'],neworleanssaints:['neworleans','no']};for(const a of map[s]||[])aliases.add(a);return [...aliases]}
-function matchEspnGame(row,games){const hs=teamAliases(row.home_team),as=teamAliases(row.away_team);if(!hs.length||!as.length)return null;return games.find(g=>hs.some(h=>g.home.includes(h))&&as.some(a=>g.away.includes(a)))||null}
+function matchEspnGame(row,games){const hs=teamAliases(row.home_team),as=teamAliases(row.away_team);if(!hs.length||!as.length)return null;const hits=games.filter(g=>hs.some(h=>g.home.includes(h))&&as.some(a=>g.away.includes(a)));if(hits.length!==1)return null;const raw=row.commence_time??row.start_time??row.startTime??row.startsAt??row.event_start_time;if(raw!=null){const n=Number(raw),ts=Number.isFinite(n)?(n<1e12?n*1000:n):Date.parse(raw);if(!Number.isFinite(ts)||Math.abs(ts-Date.parse(hits[0].kickoff))>21600000)return null}return hits[0]}
 const quoteNumber=v=>v==null||typeof v==='boolean'||String(v).trim()===''?NaN:Number(v);
 const validAmerican=v=>Number.isFinite(v)&&Math.abs(v)>=100;
 function freshQuote(ts){const n=Date.parse(ts);return Number.isFinite(n)&&Date.now()-n<=900000&&n<=Date.now()+60000}
 function propIso(row){const v=row.snapshot_time??row.last_update??row.updated_at??row.timestamp;if(v==null)return null;const n=Number(v),raw=Number.isFinite(n)?(n<1e12?n*1000:n):v,d=new Date(raw);return Number.isNaN(d.getTime())?null:d.toISOString()}
-async function providerJSON(env,path,params={}){
+async function providerJSON(env,path,params={},budget){
+ if(!budget||budget.remaining<=0||Date.now()>=budget.deadline)return{ok:false,stage:'provider_budget',status:503,error:'Provider request budget exhausted'};budget.remaining--;
  const u=new URL(`https://parlay-api.com${path}`);for(const [k,v] of Object.entries(params))if(v!==undefined&&v!==null&&String(v)!=='')u.searchParams.set(k,String(v));
- let r;try{r=await fetch(u,{headers:{'X-API-Key':env.PROP_API_KEY,Accept:'application/json'}})}catch(e){return{ok:false,stage:'provider_fetch',status:502,error:`Provider network failure: ${clean(e?.message||e,160)}`}}
+ let r;try{r=await fetch(u,{headers:{'X-API-Key':env.PROP_API_KEY,Accept:'application/json'},signal:requestSignal(budget.deadline)})}catch(e){return{ok:false,stage:'provider_fetch',status:502,error:`Provider network failure: ${clean(e?.message||e,160)}`}}
  const headers={hasMore:String(r.headers.get('x-result-has-more')||'').toLowerCase()==='true',nextOffset:r.headers.get('x-next-offset'),providerState:clean(r.headers.get('x-provider-state')||'',1800),marketsServed:clean(r.headers.get('x-markets-served')||'',800),marketsUnservable:clean(r.headers.get('x-markets-unservable')||'',800)};
  if(!r.ok){let body=null,providerRequestId=null;try{body=await r.json();providerRequestId=clean(body?.request_id||body?.requestId||'',80)}catch{}return{ok:false,stage:'provider_http',status:r.status,providerRequestId,error:`Provider HTTP ${r.status}`,headers,body}}
  let data;try{data=await r.json()}catch{return{ok:false,stage:'provider_parse',status:r.status,error:'Provider returned invalid JSON',headers}}
  return{ok:true,status:r.status,data,headers}
 }
 function discoveredMarkets(data){const src=Array.isArray(data)?data:Array.isArray(data?.markets)?data.markets:Array.isArray(data?.results)?data.results:[];return [...new Set(src.map(x=>typeof x==='string'?x:(x?.market_key||x?.key||x?.market)).filter(Boolean).map(String))]}
-async function discoverPropCoverage(env,providerSport){
- const [m,c]=await Promise.all([providerJSON(env,`/v1/sports/${providerSport}/props/markets`),providerJSON(env,`/v1/sports/${providerSport}/props/coverage`)]);
+async function discoverPropCoverage(env,providerSport,budget){
+ const [m,c]=await Promise.all([providerJSON(env,`/v1/sports/${providerSport}/props/markets`,{},budget),providerJSON(env,`/v1/sports/${providerSport}/props/coverage`,{},budget)]);
  const markets=m.ok?discoveredMarkets(m.data):[];
  return{markets,marketsOk:m.ok,marketsStatus:m.status||null,coverageOk:c.ok,coverageStatus:c.status||null,coverage:c.ok?c.data:null,providerState:m.headers?.providerState||c.headers?.providerState||'',errors:[m,c].filter(x=>!x.ok).map(x=>({stage:x.stage,status:x.status||null,error:x.error}))}
 }
-async function providerPropRequest(env,providerSport,markets){
+async function providerPropRequest(env,providerSport,markets,budget){
  const raw=[],pages=[];let offset=0,guard=0,providerState='';
  while(guard++<12){
-  const r=await providerJSON(env,`/v1/sports/${providerSport}/props`,{bookmakers:'draftkings',markets:markets.join(','),maxAgeSec:900,offset});
+  const r=await providerJSON(env,`/v1/sports/${providerSport}/props`,{bookmakers:'draftkings',markets:markets.join(','),maxAgeSec:900,offset},budget);
   if(!r.ok)return r;
   if(!Array.isArray(r.data))return{ok:false,stage:'provider_shape',status:r.status,error:'Provider returned an unexpected response shape',headers:r.headers};
   raw.push(...r.data);providerState=r.headers?.providerState||providerState;pages.push({offset,count:r.data.length,hasMore:!!r.headers?.hasMore,nextOffset:r.headers?.nextOffset||null});
@@ -133,22 +137,22 @@ async function providerPropRequest(env,providerSport,markets){
  if(guard>12)return{ok:false,stage:'provider_pagination',status:502,error:'Provider pagination exceeded the safety limit.'};
  return{ok:true,raw,pages,providerState}
 }
-async function parlayFootballProps(reqUrl,env,sport='nfl'){
+async function parlayFootballProps(reqUrl,env,sport,games,budget){
  if(!env.PROP_API_KEY)return json({ok:false,sport,stage:'binding',error:'PROP_API_KEY secret is not configured in Cloudflare.',props:[]},503);
  const season=reqUrl.searchParams.get('season')||new Date().getFullYear(),week=reqUrl.searchParams.get('week')||'';
- const providerSport=sport==='cfb'?'americanfootball_ncaaf':'americanfootball_nfl',configured=PROP_MARKETS.split(','),discovery=await discoverPropCoverage(env,providerSport);
+ const providerSport=sport==='cfb'?'americanfootball_ncaaf':'americanfootball_nfl',configured=PROP_MARKETS.split(','),discovery=await discoverPropCoverage(env,providerSport,budget);
  // Discovery is advisory: if it succeeds, never ask the paid props endpoint for a market the provider says is absent.
  const markets=discovery.marketsOk?configured.filter(x=>discovery.markets.includes(x)):configured;
  if(discovery.marketsOk&&!markets.length)return json({ok:true,sport,source:'DraftKings via ParlayAPI',fetchedAt:new Date().toISOString(),providerRows:0,matchedProps:0,rejected:{},diagnostics:{stage:'no_supported_markets',providerSport,configuredMarkets:configured,availableMarkets:discovery.markets,discovery},props:[]});
- let attempt=await providerPropRequest(env,providerSport,markets),raw=[],recovery={used:false,successfulMarkets:[],failedMarkets:[]},pages=[];
+ let attempt=await providerPropRequest(env,providerSport,markets,budget),raw=[],recovery={used:false,successfulMarkets:[],failedMarkets:[]},pages=[];
  if(!attempt.ok&&attempt.stage==='provider_http'&&attempt.status>=500){
   recovery.used=true;
-  for(const market of markets){const one=await providerPropRequest(env,providerSport,[market]);if(one.ok){raw.push(...one.raw);pages.push(...(one.pages||[]).map(x=>({...x,market})));recovery.successfulMarkets.push(market)}else recovery.failedMarkets.push({market,stage:one.stage,status:one.status||null,providerRequestId:one.providerRequestId||null})}
+  for(const market of markets){const one=await providerPropRequest(env,providerSport,[market],budget);if(one.ok){raw.push(...one.raw);pages.push(...(one.pages||[]).map(x=>({...x,market})));recovery.successfulMarkets.push(market)}else recovery.failedMarkets.push({market,stage:one.stage,status:one.status||null,providerRequestId:one.providerRequestId||null})}
   if(!recovery.successfulMarkets.length)return json({ok:false,sport,stage:'provider_http',providerSport,providerStatus:attempt.status,requestedMarkets:markets,recovery,discovery,error:'Prop provider failed for the bundled request and every individual market request.',props:[]},502);
  }else if(!attempt.ok)return json({ok:false,sport,stage:attempt.stage,providerSport,providerStatus:attempt.status||null,providerRequestId:attempt.providerRequestId||null,requestedMarkets:markets,discovery,error:attempt.error,props:[]},502);
  else{raw=attempt.raw;pages=attempt.pages||[]}
  const seen=new Set();raw=raw.filter(x=>{const k=[x.event_id,x.canonical_event_id,x.market_key,x.player,x.player_name,x.line,x.bookmaker,x.period,x.snapshot_time,x.last_update,x.updated_at,x.timestamp,x.over_price,x.under_price].join('|');if(seen.has(k))return false;seen.add(k);return true});
- let games=[],gameMapError=null;if(week){try{games=await espnGameMap(season,week,sport,propSeasonType(reqUrl))}catch(e){gameMapError=clean(e?.message||e,300)}}
+ const gameMapError=null;
  const props=[],marketRows={};for(const x of raw){const k=String(x.market_key||'unknown');marketRows[k]=(marketRows[k]||0)+1}
  const rejected={book:0,period:0,market:0,game:0,playerLine:0,freshness:0,price:0};
  for(const x of raw){
@@ -159,7 +163,7 @@ async function parlayFootballProps(reqUrl,env,sport='nfl'){
   const player=clean(x.player||x.player_name,100),line=quoteNumber(x.line);if(!player||!Number.isFinite(line)||line<0){rejected.playerLine++;continue}
   const updatedAt=propIso(x);if(!updatedAt||!freshQuote(updatedAt)){rejected.freshness++;continue}
   const age=Number(x.age_seconds);if(Number.isFinite(age)&&age>900){rejected.freshness++;continue}
-  const base={gameId:game.id,playerId:stablePlayerId(player,x.team||''),player,team:clean(x.team||'',40),market,line,book:'DraftKings',provider:'ParlayAPI',status:'active',updatedAt,providerEventId:clean(x.canonical_event_id||x.event_id,80)};
+  const base={gameId:game.id,gameKickoff:game.kickoff,playerId:stablePlayerId(player,x.team||''),player,team:clean(x.team||'',40),market,line,book:'DraftKings',provider:'ParlayAPI',status:'active',updatedAt,providerEventId:clean(x.canonical_event_id||x.event_id,80)};
   let added=0;const over=quoteNumber(x.over_price),under=quoteNumber(x.under_price);
   if(validAmerican(over)){props.push({...base,side:'OVER',price:over});added++}
   if(validAmerican(under)){props.push({...base,side:'UNDER',price:under});added++}
@@ -173,20 +177,19 @@ async function parlayFootballProps(reqUrl,env,sport='nfl'){
 const SGO_MARKET_MAP={passing_yards:'passing_yards',passing_completions:'completions',rushing_yards:'rushing_yards',receiving_yards:'receiving_yards',receiving_receptions:'receptions'};
 function sgoPlayerName(odd,event){const id=String(odd?.statEntityID||''),ep=event?.players?.[id]||{};const full=[ep.firstName||ep?.names?.firstName,ep.lastName||ep?.names?.lastName].filter(Boolean).join(' '),candidates=[odd?.statEntity?.name,odd?.statEntity?.displayName,odd?.playerName,odd?.player?.name,ep.name,ep.displayName,ep?.names?.display,full];return clean(candidates.find(Boolean)||'',100)}
 function sgoTeamName(side,event){const t=event?.teams?.[side]||event?.[`${side}Team`]||{};return clean(t?.names?.long||t?.names?.medium||t?.names?.short||t?.name||t?.displayName||t?.teamName||(typeof t==='string'?t:''),100)}
-async function sportsGameOddsProps(reqUrl,env,sport='nfl'){
+async function sportsGameOddsProps(reqUrl,env,sport,games,deadline){
  if(!env.SGO_API_KEY)return{ok:false,configured:false,stage:'fallback_not_configured',status:503,error:'SportsGameOdds fallback secret is not configured.',props:[]};
  const league=sport==='cfb'?'NCAAF':'NFL',u=new URL('https://api.sportsgameodds.com/v2/events');
  u.searchParams.set('leagueID',league);u.searchParams.set('oddsAvailable','true');u.searchParams.set('bookmakerID','draftkings');u.searchParams.set('includeOpposingOdds','true');u.searchParams.set('includeAltLines','false');u.searchParams.set('limit',sport==='cfb'?'100':'32');
- let r;try{r=await fetch(u,{headers:{'x-api-key':String(env.SGO_API_KEY).trim(),Accept:'application/json'}})}catch(e){return{ok:false,configured:true,stage:'fallback_fetch',status:502,error:clean(e?.message||e,200),props:[]}}
+ let r;try{r=await fetch(u,{headers:{'x-api-key':String(env.SGO_API_KEY).trim(),Accept:'application/json'},signal:requestSignal(deadline)})}catch(e){return{ok:false,configured:true,stage:'fallback_fetch',status:502,error:clean(e?.message||e,200),props:[]}}
  if(!r.ok)return{ok:false,configured:true,stage:'fallback_http',status:r.status,error:`SportsGameOdds HTTP ${r.status}`,props:[]};
  let d;try{d=await r.json()}catch{return{ok:false,configured:true,stage:'fallback_parse',status:r.status,error:'SportsGameOdds returned invalid JSON.',props:[]}}
- const events=Array.isArray(d)?d:Array.isArray(d?.data)?d.data:Array.isArray(d?.events)?d.events:[];let games=[],gameMapError=null;const season=reqUrl.searchParams.get('season')||new Date().getFullYear(),week=reqUrl.searchParams.get('week')||'';
- if(week){try{games=await espnGameMap(season,week,sport,propSeasonType(reqUrl))}catch(e){gameMapError=clean(e?.message||e,300)}}
+ const events=Array.isArray(d)?d:Array.isArray(d?.data)?d.data:Array.isArray(d?.events)?d.events:[];const gameMapError=null;
  const props=[],rejected={period:0,market:0,game:0,player:0,book:0,price:0};
- for(const event of events){const home=sgoTeamName('home',event),away=sgoTeamName('away',event),game=games.length?matchEspnGame({home_team:home,away_team:away},games):null;if(!game){rejected.game++;continue}
+ for(const event of events){const home=sgoTeamName('home',event),away=sgoTeamName('away',event),game=games.length?matchEspnGame({home_team:home,away_team:away,startsAt:event?.status?.startsAt??event?.startTime},games):null;if(!game){rejected.game++;continue}
   const odds=event?.odds&&typeof event.odds==='object'?Object.values(event.odds):[];
   for(const odd of odds){if(String(odd?.periodID||'game').toLowerCase()!=='game'){rejected.period++;continue}const market=SGO_MARKET_MAP[String(odd?.statID||'').toLowerCase()];if(!market){rejected.market++;continue}const entity=String(odd?.statEntityID||'');if(!entity||['all','home','away'].includes(entity.toLowerCase())){rejected.player++;continue}const player=sgoPlayerName(odd,event);if(!player){rejected.player++;continue}
-   const dk=odd?.byBookmaker?.draftkings||odd?.byBookmaker?.DraftKings;if(!dk||dk.available===false){rejected.book++;continue}const side=String(odd?.sideID||'').toUpperCase();if(!['OVER','UNDER'].includes(side)){rejected.market++;continue}const line=quoteNumber(dk.overUnder??dk.spread),price=quoteNumber(dk.odds),updatedAt=dk.lastUpdatedAt||null;if(!Number.isFinite(line)||line<0||!validAmerican(price)||!freshQuote(updatedAt)){rejected.price++;continue}props.push({gameId:game.id,playerId:entity,player,team:'',market,line,book:'DraftKings',provider:'SportsGameOdds',status:'active',updatedAt:new Date(updatedAt).toISOString(),providerEventId:clean(event?.eventID||'',80),side,price})
+   const dk=odd?.byBookmaker?.draftkings||odd?.byBookmaker?.DraftKings;if(!dk||dk.available===false){rejected.book++;continue}const side=String(odd?.sideID||'').toUpperCase();if(!['OVER','UNDER'].includes(side)){rejected.market++;continue}const line=quoteNumber(dk.overUnder??dk.spread),price=quoteNumber(dk.odds),updatedAt=dk.lastUpdatedAt||null;if(!Number.isFinite(line)||line<0||!validAmerican(price)||!freshQuote(updatedAt)){rejected.price++;continue}props.push({gameId:game.id,gameKickoff:game.kickoff,playerId:entity,player,team:'',market,line,book:'DraftKings',provider:'SportsGameOdds',status:'active',updatedAt:new Date(updatedAt).toISOString(),providerEventId:clean(event?.eventID||'',80),side,price})
   }
  }
  return{ok:true,configured:true,stage:props.length?'fallback_healthy':'fallback_no_rows',status:200,source:'DraftKings via SportsGameOdds',providerRows:events.length,props,rejected,diagnostics:{stage:props.length?'fallback_healthy':'fallback_no_rows',provider:'SportsGameOdds',league,eventCount:events.length,matchedProps:props.length,gameMapError}};
@@ -206,8 +209,8 @@ function pairedPropGroups(rows){
 }
 function pairedCoverage(groups){return Object.fromEntries(Object.entries(PROP_CATEGORIES).map(([k,markets])=>[k,groups.filter(g=>markets.includes(g[0].market)).length]))}
 const fallbackRequests=new Map(),fallbackTtl=300000;
-async function cachedFallback(reqUrl,env,sport){
- if(!env.SGO_API_KEY)return sportsGameOddsProps(reqUrl,env,sport);
+async function cachedFallback(reqUrl,env,sport,games,deadline){
+ if(!env.SGO_API_KEY)return sportsGameOddsProps(reqUrl,env,sport,games,deadline);
  const key=[sport,reqUrl.searchParams.get('season'),propSeasonType(reqUrl),reqUrl.searchParams.get('week')].join('|'),prior=fallbackRequests.get(key);
  if(prior&&prior.until>Date.now())return prior.promise;
  for(const [k,v] of fallbackRequests)if(v.until<=Date.now())fallbackRequests.delete(k);
@@ -215,7 +218,7 @@ async function cachedFallback(reqUrl,env,sport){
  const promise=(async()=>{
   const cache=globalThis.caches?.default,cacheKey=new URL('/__prop_fallback_v097',reqUrl.origin);cacheKey.searchParams.set('slate',key);
   if(cache){try{const hit=await cache.match(cacheKey.toString());if(hit)return await hit.json()}catch{}}
-  const result=await sportsGameOddsProps(reqUrl,env,sport);
+  const result=await sportsGameOddsProps(reqUrl,env,sport,games,deadline);
   if(cache){try{await cache.put(cacheKey.toString(),new Response(JSON.stringify(result),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=300'}}))}catch{}}
   return result;
  })();
@@ -223,20 +226,49 @@ async function cachedFallback(reqUrl,env,sport){
  return promise;
 }
 async function resilientFootballProps(reqUrl,env,sport='nfl'){
- const primary=await parlayFootballProps(reqUrl,env,sport),body=await primary.json().catch(()=>({})),primaryRows=Array.isArray(body.props)?body.props:[],primaryGroups=pairedPropGroups(primaryRows),coverage=pairedCoverage(primaryGroups),missing=Object.keys(coverage).filter(k=>!coverage[k]);
+ const season=Number(reqUrl.searchParams.get('season')),week=Number(reqUrl.searchParams.get('week')),deadline=Date.now()+10000,budget={deadline,remaining:14};
+ let games;try{games=await espnGameMap(season,week,sport,propSeasonType(reqUrl),deadline)}catch(e){return json({ok:false,sport,stage:'slate_verification',error:'Schedule identity could not be verified; no odds requested.',props:[]},502)}
+ if(!games.length)return json({ok:true,sport,source:'none',fetchedAt:new Date().toISOString(),props:[],diagnostics:{stage:'no_upcoming_games',pairedCoverage:{passing:0,rushing:0,receiving:0}}});
+ const primary=await parlayFootballProps(reqUrl,env,sport,games,budget),body=await primary.json().catch(()=>({})),primaryRows=Array.isArray(body.props)?body.props:[],primaryGroups=pairedPropGroups(primaryRows),coverage=pairedCoverage(primaryGroups),missing=Object.keys(coverage).filter(k=>!coverage[k]);
  const primaryFailed=!primary.ok,primaryEmpty=primary.ok&&!primaryRows.length,partialEnabled=String(env.SGO_PARTIAL_FALLBACK||'')==='1';
- const tryFallback=primaryFailed||primaryEmpty||(partialEnabled&&missing.length>0);
+ const wantsFallback=primaryFailed||primaryEmpty||(partialEnabled&&missing.length>0),tryFallback=wantsFallback&&deadline-Date.now()>=800;
  let fb=null,fill=[];
- if(tryFallback){fb=await cachedFallback(reqUrl,env,sport);if(fb.ok){fill=pairedPropGroups(fb.props).filter(g=>missing.some(k=>PROP_CATEGORIES[k].includes(g[0].market))).flat()}}
+ if(tryFallback){fb=await cachedFallback(reqUrl,env,sport,games,deadline);if(fb.ok){fill=pairedPropGroups(fb.props).filter(g=>missing.some(k=>PROP_CATEGORIES[k].includes(g[0].market))).flat()}}
  const rows=[...primaryRows,...fill],status=primaryFailed&&!fill.length?502:200;
- const fallback={configured:!!env.SGO_API_KEY,partialEnabled,attempted:tryFallback,stage:fb?.stage||(!missing.length?'not_needed':'partial_opt_in_required'),status:fb?.status||null,error:fb?.error||null,addedSelections:fill.length};
+ const fallback={configured:!!env.SGO_API_KEY,partialEnabled,attempted:tryFallback,stage:fb?.stage||(wantsFallback?'deadline_exhausted':!missing.length?'not_needed':'partial_opt_in_required'),status:fb?.status||null,error:fb?.error||null,addedSelections:fill.length};
  const primarySummary={ok:primary.ok,stage:body.stage||body.diagnostics?.stage||null,status:body.providerStatus||primary.status};
  return json({...body,...(fill.length?{error:undefined,stage:undefined}:{}),ok:status===200,sport,source:fill.length?(primaryRows.length?'DraftKings via ParlayAPI + SportsGameOdds':'DraftKings via SportsGameOdds'):body.source,props:rows,matchedProps:rows.length,fetchedAt:body.fetchedAt||new Date().toISOString(),diagnostics:{...(body.diagnostics||{}),stage:fill.length?(primaryRows.length?'partial_fallback_active':'fallback_active'):(missing.length&&primary.ok&&primaryRows.length?'partial_coverage':primarySummary.stage),primary:primarySummary,primaryPairedCoverage:coverage,pairedCoverage:pairedCoverage(pairedPropGroups(rows)),missingCategories:Object.entries(pairedCoverage(pairedPropGroups(rows))).filter(([,v])=>v===0).map(([k])=>k),fallback}},status);
 }
-export default{async fetch(req,env){const id=crypto.randomUUID().slice(0,8),url=new URL(req.url);
+const propSlateJobs=new Map(),PROP_SUCCESS_TTL=120000,PROP_ERROR_TTL=45000;
+async function cachedPropSlate(reqUrl,env,sport,ctx){
+ const key=[sport,Number(reqUrl.searchParams.get('season')),propSeasonType(reqUrl),Number(reqUrl.searchParams.get('week')),!!env.PROP_API_KEY,!!env.SGO_API_KEY,String(env.SGO_PARTIAL_FALLBACK||'')==='1'].join('|'),now=Date.now();
+ let entry=propSlateJobs.get(key);
+ if(!entry||entry.expires<=now){
+  for(const [k,v] of propSlateJobs)if(v.expires<=now)propSlateJobs.delete(k);
+  if(propSlateJobs.size>=32)propSlateJobs.delete(propSlateJobs.keys().next().value);
+  entry={expires:now+15000,promise:null};
+  entry.promise=(async()=>{
+   const cache=globalThis.caches?.default,cacheKey=new URL('/__prop_slate_v099',reqUrl.origin);cacheKey.searchParams.set('key',key);
+   if(cache)try{const hit=await cache.match(cacheKey.toString());if(hit){const stored=await hit.json();if(stored.expires>Date.now()){entry.expires=stored.expires;return {...stored,cache:'edge'}}}}catch{}
+   const response=await resilientFootballProps(reqUrl,env,sport),body=await response.json(),ttl=response.ok?PROP_SUCCESS_TTL:PROP_ERROR_TTL;
+   const stored={status:response.status,body,expires:Date.now()+ttl},cacheWrite=cache?cache.put(cacheKey.toString(),new Response(JSON.stringify(stored),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age='+Math.floor(ttl/1000)}})).catch(()=>{}):null;
+   entry.expires=stored.expires;if(cacheWrite){if(ctx?.waitUntil)ctx.waitUntil(cacheWrite);else await cacheWrite}
+   return {...stored,cache:'origin'};
+  })().catch(e=>{entry.expires=Date.now()+PROP_ERROR_TTL;return{status:502,body:{ok:false,sport,stage:'worker_unhandled',error:'Prop request unavailable.',props:[]},expires:entry.expires,cache:'origin'}});
+  propSlateJobs.set(key,entry);
+ }else{
+  const cached=await entry.promise;return propCachedResponse(cached,'isolate');
+ }
+ const result=await entry.promise;return propCachedResponse(result,result.cache);
+}
+function propCachedResponse(entry,cache){
+ const body=entry.body,rows=(Array.isArray(body.props)?body.props:[]).filter(r=>freshQuote(r.updatedAt)&&Date.parse(r.gameKickoff)>Date.now()),coverage=pairedCoverage(pairedPropGroups(rows)),expired=(body.props?.length||0)-rows.length;
+ return json({...body,props:rows,matchedProps:rows.length,diagnostics:{...(body.diagnostics||{}),pairedCoverage:coverage,missingCategories:Object.keys(coverage).filter(k=>!coverage[k]),serverCache:cache,expiredSelections:expired}},entry.status);
+}
+export default{async fetch(req,env,ctx){const id=crypto.randomUUID().slice(0,8),url=new URL(req.url);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
- if(req.method==='GET'&&url.pathname==='/binding-check')return json({ok:true,version:VERSION,environment:'production-runtime',bindings:{AI:!!env.AI,PROP_API_KEY:typeof env.PROP_API_KEY==='string'&&env.PROP_API_KEY.length>0,SGO_API_KEY:typeof env.SGO_API_KEY==='string'&&env.SGO_API_KEY.length>0,AI_SHARED_SECRET:typeof env.AI_SHARED_SECRET==='string'&&env.AI_SHARED_SECRET.length>0},note:'Boolean presence only; secret values are never returned.'});
- if(req.method==='GET'&&(url.pathname==='/nfl-props'||url.pathname==='/cfb-props')){const propSport=url.pathname==='/cfb-props'?'cfb':'nfl';const season=Number(url.searchParams.get('season')),week=Number(url.searchParams.get('week'));if(!Number.isInteger(season)||season<2000||season>2100||!Number.isInteger(week)||week<(propSport==='cfb'?0:1)||week>30||!['1','2','3'].includes(url.searchParams.get('seasonType')||'2'))return json({ok:false,stage:'invalid_slate',error:'A valid season, week and seasonType are required.',props:[]},400);try{return await resilientFootballProps(url,env,propSport)}catch(e){return json({ok:false,sport:propSport,stage:'worker_unhandled',error:clean(e?.message||e,500),props:[]},502)}}
+ if(req.method==='GET'&&url.pathname==='/binding-check')return json({ok:true,version:VERSION,environment:'production-runtime',bindings:{AI:!!env.AI,PROP_API_KEY:typeof env.PROP_API_KEY==='string'&&env.PROP_API_KEY.length>0,SGO_API_KEY:typeof env.SGO_API_KEY==='string'&&env.SGO_API_KEY.length>0,AI_SHARED_SECRET:typeof env.AI_SHARED_SECRET==='string'&&env.AI_SHARED_SECRET.length>0},propPolicy:{partialFallbackEnabled:String(env.SGO_PARTIAL_FALLBACK||'')==='1',cacheSeconds:120},note:'Boolean presence only; secret values are never returned.'});
+ if(req.method==='GET'&&(url.pathname==='/nfl-props'||url.pathname==='/cfb-props')){const propSport=url.pathname==='/cfb-props'?'cfb':'nfl';const season=Number(url.searchParams.get('season')),week=Number(url.searchParams.get('week'));if(!url.searchParams.get('season')||!url.searchParams.has('week')||url.searchParams.get('week').trim()===''||!Number.isInteger(season)||season<new Date().getUTCFullYear()-1||season>new Date().getUTCFullYear()||!Number.isInteger(week)||week<(propSport==='cfb'?0:1)||week>30||!['1','2','3'].includes(url.searchParams.get('seasonType')||'2'))return json({ok:false,stage:'invalid_slate',error:'A valid season, week and seasonType are required.',props:[]},400);try{return await cachedPropSlate(url,env,propSport,ctx)}catch(e){return json({ok:false,sport:propSport,stage:'worker_unhandled',error:clean(e?.message||e,500),props:[]},502)}}
  if(env.AI_SHARED_SECRET&&(req.headers.get('X-DCC-Secret')||'')!==env.AI_SHARED_SECRET)return json({error:'Unauthorized',stage:'auth',requestId:id},401);
  if(req.method==='GET'){
   if(url.searchParams.get('diagnostic')==='1'){if(!env.AI)return json({ok:false,version:VERSION,stage:'binding',requestId:id,message:'Workers AI binding AI is missing.'},500);try{const t=Date.now(),r=await env.AI.run(MODEL,{messages:[{role:'user',content:'Reply with exactly OK.'}],max_tokens:8,temperature:0});return json({ok:true,version:VERSION,provider:'Cloudflare Workers AI',model:MODEL,stage:'inference',inferenceMs:Date.now()-t,requestId:id,message:'Zero-cost Workers AI connectivity test passed.',sample:clean(modelText(r),80),responseShape:responseShape(r)})}catch(e){return json({ok:false,version:VERSION,stage:'inference',requestId:id,message:clean(e?.message||e,500),zeroCost:true,paidFallback:false},503)}}
