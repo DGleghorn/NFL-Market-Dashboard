@@ -19,13 +19,13 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
  await page.route('https://sports.core.api.espn.com/**',route=>route.fulfill({json:{items:[odds()]}}));
  await page.route('https://nfl-market-dashboard.daltongleghorn03.workers.dev/**',async route=>{
  const url=new URL(route.request().url());if(route.request().method()==='POST'){aiCalls++;await delay(1600);const body=route.request().postDataJSON();return route.fulfill({json:{analysis:{bets:body.snapshot.games.map(g=>({gameId:g.id,decision:'PASS',selection:'PASS',confidence:0,reasons:['Mock context'],risks:[]}))},meta:{parsedCount:body.snapshot.games.length}}})}
- if(url.pathname.includes('-props')){propsCalls++;await delay(350);const gameId=url.pathname.includes('cfb')?'200':'100',base={gameId,playerId:'1',player:'Fixture QB',market:'completions',line:20.5,price:-110,book:'DraftKings',updatedAt:now()};return route.fulfill({json:{source:'Fixture DraftKings',props:[{...base,side:'OVER'},{...base,side:'UNDER'},{...base,playerId:'2',player:'Invalid Price',price:null,side:'OVER'}]}})}
+ if(url.pathname.includes('-props')){propsCalls++;await delay(350);const gameId=url.pathname.includes('cfb')?'200':'100',base={gameId,playerId:'1',player:'Fixture QB',market:'completions',line:20.5,price:-250,book:'DraftKings',updatedAt:now()};return route.fulfill({json:{source:'Fixture DraftKings',props:[{...base,side:'OVER'},{...base,side:'UNDER',price:200},{...base,playerId:'2',player:'Invalid Price',price:null,side:'OVER'}]}})}
  return route.fulfill({json:{ok:true,version:'fixture',bindings:{}}});
  });
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.waitForFunction(()=>document.getElementById('slateStatus').textContent.includes('2026'));
  await page.waitForFunction(()=>!document.getElementById('refreshBtn').disabled);
- assert.equal(await page.locator('#buildLabel').textContent(),'V0.9.5');
+ assert.equal(await page.locator('#buildLabel').textContent(),'V0.9.6');
  assert.ok(await page.evaluate(()=>WAGER_RECOMMENDATIONS_APPROVED===false));
  assert.ok(aiCalls>=1,'AI context launched separately');
  assert.ok(await page.evaluate(()=>aiJobs.has('nfl')),'refresh unlocked while AI pending');

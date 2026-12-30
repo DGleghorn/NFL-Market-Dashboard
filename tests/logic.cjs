@@ -18,6 +18,20 @@ function run(x){return vm.runInContext(x,ctx)}
  assert.equal(run('propShadowProjection({side:"OVER",line:20},{baseline:null,recent:20,usage:20})'),null);
  assert.equal(run('propFilter="passing";propFilterMatch({market:"completions"})'),true);
  assert.equal(run('propThresholds("rush_attempts").take'),3);
+ // Focused props: no low-confidence or single-sided markets, no repeated alt lines.
+ run('propFilter="all"');
+ ctx.propRow={gameId:'1',playerId:'player-1',player:'Fixture Player',market:'completions',line:20,over:{price:-250},under:{price:200},twoSided:true,marketLean:'OVER',fair:{over:68.2,under:31.8},projection:null,classification:'NO PROJECTION'};
+ assert.equal(run('strongPropSignal(propRow).kind'),'market');
+ assert.equal(run('strongPropSignal({...propRow,fair:{over:64.9,under:35.1}})'),null);
+ assert.equal(run('strongPropSignal({...propRow,twoSided:false,under:null})'),null);
+ assert.equal(run('strongPropSignal({...propRow,projection:21,projectionEdge:1,modelSide:"OVER",classification:"SHADOW LEAN"})'),null);
+ assert.equal(run('strongPropSignal({...propRow,projection:24,projectionEdge:4,modelSide:"OVER",classification:"SHADOW STRONG"}).kind'),'model');
+ assert.equal(run('strongPropSignal({...propRow,projection:24,projectionEdge:4,modelSide:"UNDER",classification:"SHADOW STRONG"})'),null);
+ assert.equal(run('selectTopPropSignals(Array.from({length:12},(_,i)=>({...propRow,playerId:String(i)}))).visible.length'),6);
+ assert.equal(run('selectTopPropSignals([propRow,{...propRow,line:21}]).total'),1);
+ assert.equal(run('propFilter="receiving";selectTopPropSignals([propRow]).total'),0);run('propFilter="all"');
+ assert.ok(!run('renderTopPropCard(strongPropSignal(propRow))').includes('confidence'));
+
  const now=new Date(),future=new Date(+now+86400000).toISOString(),past=new Date(+now-86400000).toISOString();
  ctx.testProp={gameId:'1',playerId:'2',player:'Player',market:'completions',line:20,price:-110,book:'DraftKings',side:'OVER',updatedAt:now.toISOString()};
  ctx.testGames=[{id:'1',kickoff:future}];
@@ -37,5 +51,5 @@ function run(x){return vm.runInContext(x,ctx)}
  run('fetchESPN=async()=>{throw Error("test outage")}');await run('refreshOnce("nfl")');assert.equal(run('sportState.nfl.games[0].market.spread'),-6);assert.match(ids.get('pullMessage').textContent,/Refresh failed/);
  run('sportState.nfl={...fixture,updatedAt:past};v910Slate=null;v920Capture()');assert.match(ids.get('v920LearningSummary').textContent,/Fresh timestamped NFL slate required/);
  assert.equal(run('v920Read().length'),0);
- console.log('PASS: scripts initialize, acceptance report, research hold, prop validation/filtering, missing prices, live refresh vs pin, outage fallback, stale capture exclusion');
+ console.log('PASS: scripts initialize, acceptance report, research hold, prop validation/filtering, strong-signal shortlist/cap, missing prices, live refresh vs pin, outage fallback, stale capture exclusion');
 })().catch(e=>{console.error(e);process.exitCode=1});
