@@ -1,5 +1,5 @@
-const CACHE='dildo-v0.9.7-reliability';
-const CORE=['./index.html?v=0.9.7','./manifest.json?v=0.9.7','./icon.png?v=0.9.7'];
+const CACHE='dildo-v0.9.8-reliability';
+const CORE=['./index.html?v=0.9.8','./manifest.json?v=0.9.8','./icon.png?v=0.9.8'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('dildo-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

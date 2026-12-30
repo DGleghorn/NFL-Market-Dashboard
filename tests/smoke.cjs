@@ -25,7 +25,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.waitForFunction(()=>document.getElementById('slateStatus').textContent.includes('2026'));
  await page.waitForFunction(()=>!document.getElementById('refreshBtn').disabled);
- assert.equal(await page.locator('#buildLabel').textContent(),'V0.9.7');
+ assert.equal(await page.locator('#buildLabel').textContent(),'V0.9.8');
  assert.ok(await page.evaluate(()=>WAGER_RECOMMENDATIONS_APPROVED===false));
  assert.ok(aiCalls>=1,'AI context launched separately');
  assert.ok(await page.evaluate(()=>aiJobs.has('nfl')),'refresh unlocked while AI pending');
