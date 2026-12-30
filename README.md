@@ -1,4 +1,4 @@
-# D.I.L.D.O. v0.9.4 — Market reliability release
+# D.I.L.D.O. v0.9.5 — Market reliability release
 
 A static GitHub Pages research dashboard for NFL, CFB, NBA and PGA. The frozen football model weights and thresholds are unchanged. No wager is approved; model scores are heuristics, not calibrated probabilities.
 

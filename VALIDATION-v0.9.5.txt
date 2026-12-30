@@ -1,0 +1,7 @@
+v0.9.5 - follow-up to v0.9.4 live deployment audit.
+PASS: v0.9.4 GitHub Pages deployment, all 16 NFL market fixtures loaded with live DraftKings odds, original daily pin preserved, PWA update activation and acceptance summary initialized.
+PASS: Live props loaded, explicit empty Passing filter (provider currently had receiving rows only).
+FIX: live sport-switch audit revealed missing navigation label/icon DOM IDs. Added both targets, corrected notice visibility and added switch assertions to dependency-free regression suite.
+PASS: Node regression suite, including actual switchSport calls with NFL and CFB mocked DOM/state.
+NOT RUN: local Playwright suite, Chromium binary unavailable. Physical iPhone checks remain outstanding.
+NO GO FOR REAL-MONEY WAGERS: existing model validation hold retained.

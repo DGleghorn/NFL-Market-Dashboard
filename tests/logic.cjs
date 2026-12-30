@@ -13,6 +13,7 @@ function run(x){return vm.runInContext(x,ctx)}
  assert.ok(!logs.some(x=>x.includes('before initialization')),logs.join('; '));
  assert.match(ids.get('acceptanceSummary').textContent,/NO GO FOR REAL MONEY WAGERS/);
  assert.equal(run('WAGER_RECOMMENDATIONS_APPROVED'),false);
+ assert.ok(ids.has('eventsTabLabel')&&ids.has('eventsTabIcon'),'sport nav targets must exist');
  assert.equal(run('fmtOdds(null)'),'—');
  assert.equal(run('propShadowProjection({side:"OVER",line:20},{baseline:null,recent:20,usage:20})'),null);
  assert.equal(run('propFilter="passing";propFilterMatch({market:"completions"})'),true);
@@ -32,6 +33,7 @@ function run(x){return vm.runInContext(x,ctx)}
  ctx.fixture={sport:'nfl',source:'Fixture',season:2026,week:17,updatedAt:now.toISOString(),games:[{id:'1',away:'AWY',home:'HOM',kickoff:future,market:{spread:-4,total:45.5},books:[],snapshots:[]}]};
  run('localStorage.setItem(DAILY_PIN_KEY,JSON.stringify({nfl:{day:dailyKey(),payload:fixture}}));sportState.nfl=fixture;let testPulls=0;fetchESPN=async sport=>{testPulls++;return {...fixture,sport,updatedAt:new Date().toISOString(),games:fixture.games.map(g=>({...g,market:{...g.market,spread:-6}}))}};saveWithHistory=async p=>{p.__snapshotId="fixture";p.__pulledAt=p.updatedAt};latestSnapshot=async()=>null;');
  await run('refreshOnce("nfl")');assert.equal(run('testPulls'),1);assert.equal(run('sportState.nfl.games[0].market.spread'),-6);assert.equal(run('pinnedToday("nfl").payload.games[0].market.spread'),-4);assert.equal(ids.get('refreshBtn').disabled,false);
+ run('sportState.cfb={...fixture,sport:"cfb"};');await run('switchSport("cfb")');assert.equal(run('activeSport'),'cfb');assert.equal(run('current.sport'),'cfb');assert.equal(ids.get('eventsTabIcon').textContent,'🏟️');await run('switchSport("nfl")');assert.equal(run('current.sport'),'nfl');
  run('fetchESPN=async()=>{throw Error("test outage")}');await run('refreshOnce("nfl")');assert.equal(run('sportState.nfl.games[0].market.spread'),-6);assert.match(ids.get('pullMessage').textContent,/Refresh failed/);
  run('sportState.nfl={...fixture,updatedAt:past};v910Slate=null;v920Capture()');assert.match(ids.get('v920LearningSummary').textContent,/Fresh timestamped NFL slate required/);
  assert.equal(run('v920Read().length'),0);
